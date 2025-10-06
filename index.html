@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scanner Palettes Amazon</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 10px;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #FF9800 0%, #F44336 100%);
+            color: white;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 5px;
+        }
+
+        .header p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .camera-section {
+            padding: 15px;
+            background: #f5f5f5;
+        }
+
+        #video {
+            width: 100%;
+            border-radius: 10px;
+            background: #000;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .controls {
+            padding: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            flex: 1;
+            min-width: 120px;
+            padding: 15px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .btn-primary:active {
+            background: #45a049;
+            transform: scale(0.98);
+        }
+
+        .btn-secondary {
+            background: #2196F3;
+            color: white;
+        }
+
+        .btn-secondary:active {
+            background: #0b7dda;
+            transform: scale(0.98);
+        }
+
+        .btn-danger {
+            background: #f44336;
+            color: white;
+        }
+
+        .btn-danger:active {
+            background: #da190b;
+            transform: scale(0.98);
+        }
+
+        .btn-warning {
+            background: #FF9800;
+            color: white;
+        }
+
+        .compteur {
+            background: #e3f2fd;
+            padding: 12px;
+            text-align: center;
+            font-weight: bold;
+            color: #1976d2;
+            border-bottom: 2px solid #2196F3;
+        }
+
+        .liste-section {
+            padding: 15px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .palette-item {
+            background: #f9f9f9;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            border-left: 4px solid #4CAF50;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .palette-info {
+            font-family: monospace;
+            font-size: 14px;
+        }
+
+        .palette-actions {
+            display: flex;
+            gap: 5px;
+        }
+
+        .btn-small {
+            padding: 8px 12px;
+            font-size: 12px;
+            min-width: auto;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: #999;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+
+        .status {
+            padding: 10px;
+            margin: 10px 15px;
+            border-radius: 5px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .status-success {
+            background: #d4edda;
+            color: #155724;
+        }
+
+        .status-error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📦 Scanner Palettes</h1>
+            <p>Amazon Warehouse - ORY4</p>
+        </div>
+
+        <div class="camera-section">
+            <video id="video" autoplay playsinline></video>
+            <canvas id="canvas"></canvas>
+        </div>
+
+        <div class="controls">
+            <button class="btn-primary" onclick="scannerEtiquette()">📸 Scanner</button>
+            <button class="btn-secondary" onclick="document.getElementById('fileInput').click()">📁 Importer photo</button>
+            <input type="file" id="fileInput" accept="image/*" style="display: none;" onchange="analyserPhoto(event)">
+        </div>
+
+        <div id="status"></div>
+
+        <div class="compteur" id="compteur">
+            Palettes scannées : 0
+        </div>
+
+        <div class="liste-section" id="liste">
+            <div class="empty-state">Aucune palette scannée</div>
+        </div>
+
+        <div class="controls">
+            <button class="btn-secondary" onclick="telechargerFichier()">💾 Télécharger</button>
+            <button class="btn-warning" onclick="supprimerDerniere()">🗑️ Supprimer</button>
+            <button class="btn-danger" onclick="effacerTout()">🔄 Effacer tout</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"></script>
+    <script>
+        let palettes = [];
+        let stream = null;
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Démarrer la caméra
+        async function demarrerCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        facingMode: 'environment',
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    } 
+                });
+                video.srcObject = stream;
+            } catch (err) {
+                afficherStatus('Erreur caméra: ' + err.message, 'error');
+            }
+        }
+
+        // Scanner l'étiquette
+        async function scannerEtiquette() {
+            afficherStatus('Capture en cours...', 'success');
+            
+            // Capturer l'image
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0);
+            
+            const imageData = canvas.toDataURL('image/png');
+            
+            afficherStatus('Analyse OCR en cours...', 'success');
+            
+            // Analyse OCR avec Tesseract.js
+            try {
+                const result = await Tesseract.recognize(imageData, 'eng');
+                const texte = result.data.text;
+                console.log('Texte détecté:', texte);
+                
+                extraireDonnees(texte);
+            } catch (err) {
+                afficherStatus('Erreur OCR: ' + err.message, 'error');
+            }
+        }
+
+        // Analyser une photo importée
+        async function analyserPhoto(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            afficherStatus('Analyse de la photo...', 'success');
+            
+            try {
+                const result = await Tesseract.recognize(file, 'eng');
+                const texte = result.data.text;
+                console.log('Texte détecté:', texte);
+                
+                extraireDonnees(texte);
+            } catch (err) {
+                afficherStatus('Erreur analyse photo: ' + err.message, 'error');
+            }
+        }
+
+        // Extraire les données du texte OCR
+        function extraireDonnees(texte) {
+            // Regex pour extraire les données
+            const regexPAX = /pa[Xx][0-9A-Za-z]{7,10}/i;
+            const regexUnits = /Total Units\s*:?\s*(\d+)/i;
+            const regexPoids = /(\d{2,3})\s*[kK][gG]/;
+            const regexClient = /[A-Z]{2}\d{2,4}/;
+
+            const paxMatch = texte.match(regexPAX);
+            const unitsMatch = texte.match(regexUnits);
+            const poidsMatch = texte.match(regexPoids);
+            const clientMatches = texte.match(new RegExp(regexClient, 'g'));
+
+            const pax = paxMatch ? paxMatch[0] : '';
+            const units = unitsMatch ? unitsMatch[1] : '';
+            const poids = poidsMatch ? poidsMatch[1] : '';
+            const client = clientMatches ? clientMatches[clientMatches.length - 1] : '';
+
+            if (pax && units) {
+                const palette = { pax, units, poids, client };
+                palettes.push(palette);
+                mettreAJourListe();
+                afficherStatus('Palette scannée avec succès !', 'success');
+            } else {
+                afficherStatus('Données incomplètes. Vérifiez l\'image.', 'error');
+                // Afficher un dialogue pour saisie manuelle
+                saisieManuelle(pax, units, poids, client);
+            }
+        }
+
+        // Saisie manuelle si OCR échoue
+        function saisieManuelle(pax = '', units = '', poids = '', client = '') {
+            const paxInput = prompt('PAX:', pax);
+            if (!paxInput) return;
+            
+            const unitsInput = prompt('Units:', units);
+            const poidsInput = prompt('Poids (kg):', poids);
+            const clientInput = prompt('Client:', client);
+            
+            palettes.push({
+                pax: paxInput,
+                units: unitsInput || '',
+                poids: poidsInput || '',
+                client: clientInput || ''
+            });
+            
+            mettreAJourListe();
+            afficherStatus('Palette ajoutée manuellement', 'success');
+        }
+
+        // Mettre à jour la liste affichée
+        function mettreAJourListe() {
+            const liste = document.getElementById('liste');
+            const compteur = document.getElementById('compteur');
+            
+            compteur.textContent = `Palettes scannées : ${palettes.length}`;
+            
+            if (palettes.length === 0) {
+                liste.innerHTML = '<div class="empty-state">Aucune palette scannée</div>';
+                return;
+            }
+            
+            liste.innerHTML = palettes.map((p, index) => `
+                <div class="palette-item">
+                    <div class="palette-info">
+                        ${index + 1}. ${p.pax} | ${p.units}u | ${p.poids}kg | ${p.client}
+                    </div>
+                    <div class="palette-actions">
+                        <button class="btn-warning btn-small" onclick="modifierPalette(${index})">✏️</button>
+                        <button class="btn-danger btn-small" onclick="supprimerPalette(${index})">🗑️</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Modifier une palette
+        function modifierPalette(index) {
+            const p = palettes[index];
+            const pax = prompt('PAX:', p.pax);
+            if (pax === null) return;
+            
+            const units = prompt('Units:', p.units);
+            const poids = prompt('Poids:', p.poids);
+            const client = prompt('Client:', p.client);
+            
+            palettes[index] = { pax, units, poids, client };
+            mettreAJourListe();
+        }
+
+        // Supprimer une palette
+        function supprimerPalette(index) {
+            if (confirm('Supprimer cette palette ?')) {
+                palettes.splice(index, 1);
+                mettreAJourListe();
+            }
+        }
+
+        // Supprimer la dernière
+        function supprimerDerniere() {
+            if (palettes.length > 0) {
+                palettes.pop();
+                mettreAJourListe();
+                afficherStatus('Dernière palette supprimée', 'success');
+            }
+        }
+
+        // Effacer tout
+        function effacerTout() {
+            if (confirm('Effacer toutes les palettes ?')) {
+                palettes = [];
+                mettreAJourListe();
+                afficherStatus('Liste effacée', 'success');
+            }
+        }
+
+        // Télécharger le fichier texte
+        function telechargerFichier() {
+            if (palettes.length === 0) {
+                afficherStatus('Aucune palette à télécharger', 'error');
+                return;
+            }
+            
+            // Créer le contenu avec tabulations
+            let contenu = '';
+            palettes.forEach(p => {
+                contenu += `${p.pax}\t${p.units}\t${p.poids}\t${p.client}\n`;
+            });
+            
+            // Créer et télécharger le fichier
+            const date = new Date().toISOString().slice(0,10).replace(/-/g,'');
+            const nomFichier = `scan_palettes_${date}.txt`;
+            
+            const blob = new Blob([contenu], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = nomFichier;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            afficherStatus('Fichier téléchargé : ' + nomFichier, 'success');
+        }
+
+        // Afficher un message de status
+        function afficherStatus(message, type) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status status-${type}`;
+            statusDiv.textContent = message;
+            
+            setTimeout(() => {
+                statusDiv.textContent = '';
+                statusDiv.className = '';
+            }, 3000);
+        }
+
+        // Démarrer la caméra au chargement
+        demarrerCamera();
+    </script>
+</body>
+</html>
